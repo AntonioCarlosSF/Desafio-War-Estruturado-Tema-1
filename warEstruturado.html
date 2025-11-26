@@ -1,0 +1,337 @@
+<!--
+Jogo de WAR (versão simplificada, estruturada)
+Arquivo único HTML + CSS + JS
+- Hotseat local para 2-4 jogadores (escolha ao iniciar)
+- Fases: Distribuição inicial, Reforço, Ataque, Fortificação
+- Territórios: mapa simples com 18 territórios e vizinhanças definidas
+- Regras principais de WAR (dados, comparações, movimento de exércitos)
+- Interface interativa com status, log de ações e controles
+
+Observações:
+- Esta é uma implementação educacional/simplificada (sem cartas, sem continentes oficiais completos)
+- Fácil de expandir: adicionar AI, cartas, mapas maiores, efeitos visuais
+-->
+
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>War Estruturado — Jogo em HTML</title>
+  <style>
+    :root{--bg:#0f172a;--panel:#0b1220;--accent:#f59e0b;--muted:#94a3b8;--win:#10b981}
+    html,body{height:100%;margin:0;font-family:Inter,system-ui,Segoe UI,Roboto,Helvetica,Arial; background:linear-gradient(180deg,#071029 0%, #071529 60%);color:#e6eef8}
+    .container{max-width:1200px;margin:18px auto;padding:18px;display:grid;grid-template-columns:1fr 380px;gap:18px}
+    .panel{background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));padding:14px;border-radius:12px;box-shadow:0 8px 30px rgba(2,6,23,0.7)}
+    header{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+    h1{font-size:18px;margin:0}
+    .map{position:relative;height:720px;border-radius:10px;overflow:hidden;background:linear-gradient(180deg,#08203a 0%, #042033 100%);border:1px solid rgba(255,255,255,0.03)}
+    /* territory circles */
+    .territory{position:absolute;width:68px;height:68px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-direction:column;font-size:12px;font-weight:600;border:2px solid rgba(255,255,255,0.06);cursor:pointer;user-select:none}
+    .ter-name{font-size:11px;margin:0;padding:0}
+    .ter-army{font-size:13px;margin-top:4px}
+    .player-0{background:linear-gradient(180deg,#33415588,#0f172a88)}
+    .player-1{background:linear-gradient(180deg,#ef4444cc,#7f1d1dcc)}
+    .player-2{background:linear-gradient(180deg,#3b82f6cc,#0b3a7acc)}
+    .player-3{background:linear-gradient(180deg,#10b981cc,#0a7a54cc)}
+    .controls{display:flex;flex-direction:column;gap:8px}
+    button,select{background:transparent;border:1px solid rgba(255,255,255,0.08);color:inherit;padding:10px;border-radius:8px}
+    .small{padding:8px;font-size:13px}
+    .row{display:flex;gap:8px}
+    .log{height:220px;overflow:auto;background:rgba(0,0,0,0.2);padding:8px;border-radius:8px;font-size:13px}
+    .status{padding:8px;border-radius:8px;background:linear-gradient(180deg, rgba(255,255,255,0.02), transparent)}
+    .phase{font-weight:700;color:var(--accent)}
+    footer{margin-top:8px;font-size:12px;color:var(--muted)}
+    /* small helper */
+    .highlight{color:var(--accent);font-weight:700}
+    .disabled{opacity:0.5;pointer-events:none}
+    .btn-primary{background:linear-gradient(90deg,var(--accent),#f97316);border:none;color:#061626}
+    .flex-center{display:flex;align-items:center;justify-content:center}
+    .info-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="panel">
+      <header>
+        <h1>War — Versão Estruturada (simplificada)</h1>
+        <div style="margin-left:auto;color:var(--muted);font-size:13px">Hotseat local • Regras essenciais</div>
+      </header>
+
+      <div class="map" id="map">
+        <!-- territories serão criadas dinamicamente -->
+      </div>
+
+      <footer>
+        <div style="margin-top:10px;color:var(--muted);font-size:13px">Créditos: Implementação educativa — sem cartas. Abra o código para personalizar territórios e regras.</div>
+      </footer>
+    </div>
+
+    <aside class="panel">
+      <div class="controls">
+        <div class="status">
+          <div>Jogadores: <span id="playerCount">2</span></div>
+          <div>Jogador atual: <strong id="currentPlayer">—</strong></div>
+          <div>Fase: <span class="phase" id="phase">—</span></div>
+          <div>Reforços: <span id="reinforcements">0</span></div>
+        </div>
+
+        <div style="display:flex;gap:8px;align-items:center">
+          <label for="players"># Jogadores</label>
+          <select id="players">
+            <option>2</option>
+            <option selected>3</option>
+            <option>4</option>
+          </select>
+          <button id="startBtn" class="small btn-primary">Novo Jogo</button>
+        </div>
+
+        <div class="info-grid">
+          <div>
+            <div style="font-weight:700">Selecionado</div>
+            <div id="selectedInfo">Nenhum</div>
+          </div>
+          <div>
+            <div style="font-weight:700">Ações disponíveis</div>
+            <div id="actionsInfo">—</div>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:8px">
+          <button id="endPhase" class="small">Avançar fase</button>
+          <button id="undoBtn" class="small">Desfazer (não suportado)</button>
+        </div>
+
+        <div style="margin-top:8px">
+          <div style="font-weight:700">Log</div>
+          <div class="log" id="log"></div>
+        </div>
+
+      </div>
+    </aside>
+  </div>
+
+<script>
+// Dados do mapa: 18 territórios dispostos visualmente
+const TERRITORIES = [
+  { id:0, name:'Norte', x:80, y:80, adj:[1,2,3] },
+  { id:1, name:'Nordeste', x:220, y:60, adj:[0,2,4] },
+  { id:2, name:'CentroN', x:160, y:160, adj:[0,1,3,5] },
+  { id:3, name:'Oeste', x:40, y:200, adj:[0,2,6] },
+  { id:4, name:'Leste', x:320, y:140, adj:[1,5,7] },
+  { id:5, name:'CentroS', x:200, y:280, adj:[2,4,6,8] },
+  { id:6, name:'SulO', x:60, y:340, adj:[3,5,9] },
+  { id:7, name:'LesteSul', x:360, y:320, adj:[4,8,10] },
+  { id:8, name:'SulCentro', x:240, y:380, adj:[5,7,9,11] },
+  { id:9, name:'ExtremoS', x:100, y:460, adj:[6,8,12] },
+  { id:10, name:'Ilha', x:440, y:60, adj:[1,4] },
+  { id:11, name:'Peninsula', x:420, y:240, adj:[7,8,13] },
+  { id:12, name:'Monte', x:40, y:520, adj:[9,13,14] },
+  { id:13, name:'Vale', x:240, y:520, adj:[11,12,15] },
+  { id:14, name:'Deserto', x:160, y:620, adj:[12,15,16] },
+  { id:15, name:'Costa', x:360, y:540, adj:[13,14,17] },
+  { id:16, name:'Pantano', x:200, y:680, adj:[14,17] },
+  { id:17, name:'Arquipelago', x:460, y:480, adj:[15,16] }
+];
+
+let state = {
+  players: 3,
+  territories: [], // {owner, armies}
+  currentPlayer: 0,
+  phase: 'setup', // setup, reinforce, attack, fortify
+  reinforcements: 0,
+  selected: null,
+  log: []
+};
+
+const COLORS = ['Jogador 1','Jogador 2','Jogador 3','Jogador 4'];
+
+function initTerritories(){
+  state.territories = TERRITORIES.map(t=>({ owner:null, armies:0 }));
+}
+
+function renderMap(){
+  const map = document.getElementById('map');
+  map.innerHTML = '';
+  TERRITORIES.forEach(t=>{
+    const el = document.createElement('div');
+    el.className = 'territory player-0';
+    el.style.left = (t.x - 34) + 'px';
+    el.style.top = (t.y - 34) + 'px';
+    el.dataset.id = t.id;
+    el.innerHTML = `<div class="ter-name">${t.name}</div><div class="ter-army" id="army-${t.id}">0</div>`;
+    el.addEventListener('click', ()=>onTerrClick(t.id));
+    map.appendChild(el);
+  });
+  renderOwners();
+}
+
+function renderOwners(){
+  TERRITORIES.forEach(t=>{
+    const el = document.querySelector(`.territory[data-id='${t.id}']`);
+    const info = state.territories[t.id];
+    el.classList.remove('player-0','player-1','player-2','player-3');
+    el.classList.add(info.owner===null ? 'player-0' : 'player-'+((info.owner)%4));
+    document.getElementById('army-'+t.id).innerText = info.armies;
+  });
+  document.getElementById('currentPlayer').innerText = COLORS[state.currentPlayer] || ('Jogador '+(state.currentPlayer+1));
+  document.getElementById('playerCount').innerText = state.players;
+  document.getElementById('phase').innerText = state.phase;
+  document.getElementById('reinforcements').innerText = state.reinforcements;
+}
+
+function log(msg){ state.log.unshift(msg); updateLog(); }
+function updateLog(){ document.getElementById('log').innerHTML = state.log.slice(0,200).map(l=>'<div>'+l+'</div>').join(''); }
+
+function startGame(){
+  const p = parseInt(document.getElementById('players').value);
+  state.players = p;
+  initTerritories();
+  // distribuir territórios aleatoriamente entre jogadores
+  const ids = TERRITORIES.map(t=>t.id).sort(()=>Math.random()-0.5);
+  ids.forEach((id,i)=>{ state.territories[id].owner = i % p; state.territories[id].armies = 1 });
+  // Exército inicial extra: cada jogador recebe 20 - (players-1)*? Simplificado: 20 - (p-2)*4
+  const base = {2:40,3:35,4:30}[p] || 30;
+  // já colocamos 1 em cada território; distribuir exércitos restantes igualmente
+  const remaining = base - Math.floor(TERRITORIES.length / p);
+  // distribute extra armies randomly
+  for(let i=0;i<remaining;i++){
+    const t = TERRITORIES[Math.floor(Math.random()*TERRITORIES.length)];
+    state.territories[t.id].armies++;
+  }
+  state.currentPlayer = 0;
+  state.phase = 'reinforce';
+  computeReinforcements();
+  renderOwners();
+  log('Jogo iniciado — jogadores: '+p);
+}
+
+function computeReinforcements(){
+  // simplificado: max(3, floor(territories/3))
+  const count = state.territories.filter(t=>t.owner===state.currentPlayer).length;
+  state.reinforcements = Math.max(3, Math.floor(count/3));
+  renderOwners();
+}
+
+function onTerrClick(id){
+  const info = state.territories[id];
+  const tmeta = TERRITORIES.find(t=>t.id===id);
+  const sel = state.selected;
+
+  // If in reinforce phase: if clicked territory is owned by current player, place 1 army
+  if(state.phase === 'reinforce'){
+    if(info.owner === state.currentPlayer && state.reinforcements>0){
+      info.armies++;
+      state.reinforcements--;
+      log(`+1 exército em ${tmeta.name} (Jogador ${state.currentPlayer+1})`);
+      renderOwners();
+      return;
+    }
+  }
+
+  // Attack phase: select attacker territory then defender territory
+  if(state.phase === 'attack'){
+    if(!sel){
+      if(info.owner === state.currentPlayer && info.armies>1){
+        state.selected = {type:'attack-from', id};
+        document.getElementById('selectedInfo').innerText = tmeta.name + ' (ataque)';
+        document.getElementById('actionsInfo').innerText = 'Escolha território vizinho inimigo para atacar';
+      }
+      return;
+    } else if(sel.type === 'attack-from'){
+      // choose defender
+      if(tmeta.adj.includes(sel.id) && info.owner !== state.currentPlayer){
+        state.selected = {type:'attack-from-to', from: sel.id, to: id};
+        document.getElementById('selectedInfo').innerText = `${TERRITORIES[sel.id].name} → ${tmeta.name}`;
+        // open dialog to choose dice and resolve
+        attackResolve(sel.id, id);
+      } else {
+        log('Território inválido para atacar (não é vizinho ou é seu).');
+      }
+    }
+    return;
+  }
+
+  // Fortify phase: select origin then destination (must be owned and path-connected) — path check simplified: direct adjacency
+  if(state.phase === 'fortify'){
+    if(!sel){
+      if(info.owner === state.currentPlayer && info.armies>1){ state.selected = {type:'fort-from', id}; document.getElementById('selectedInfo').innerText = tmeta.name + ' (mover de)'; document.getElementById('actionsInfo').innerText='Escolha território seu vizinho para mover'; }
+      return;
+    } else if(sel.type==='fort-from'){
+      if(tmeta.adj.includes(sel.id) && info.owner === state.currentPlayer){
+        // move armies (prompt for amount)
+        const maxMove = state.territories[sel.id].armies - 1;
+        const move = parseInt(prompt(`Quantos exércitos mover de ${TERRITORIES[sel.id].name} para ${tmeta.name}? (1..${maxMove})`, Math.min(1,maxMove)));
+        if(!isNaN(move) && move>=1 && move<=maxMove){
+          state.territories[sel.id].armies -= move;
+          state.territories[id].armies += move;
+          log(`Movidos ${move} exércitos ${TERRITORIES[sel.id].name} → ${tmeta.name}`);
+          state.selected = null; document.getElementById('selectedInfo').innerText='Nenhum'; document.getElementById('actionsInfo').innerText='—';
+          renderOwners();
+        } else { log('Movimento cancelado ou inválido.'); }
+      } else { log('Destino inválido para fortificar (deve ser seu e vizinho).'); }
+    }
+  }
+}
+
+function rollDice(n){
+  const arr=[]; for(let i=0;i<n;i++) arr.push(1+Math.floor(Math.random()*6)); return arr.sort((a,b)=>b-a);
+}
+
+function attackResolve(fromId,toId){
+  const attacker = state.territories[fromId];
+  const defender = state.territories[toId];
+  const fromMeta = TERRITORIES.find(t=>t.id===fromId);
+  const toMeta = TERRITORIES.find(t=>t.id===toId);
+  // choose dice numbers
+  const maxAttDice = Math.min(3, attacker.armies-1);
+  const maxDefDice = Math.min(2, defender.armies);
+  const attDice = Math.min(maxAttDice, parseInt(prompt(`Quantos dados para atacante? (1..${maxAttDice})`, String(maxAttDice))) || maxAttDice);
+  const defDice = Math.min(maxDefDice, parseInt(prompt(`Quantos dados para defensor? (1..${maxDefDice})`, String(maxDefDice))) || maxDefDice);
+  if(attDice<1 || defDice<1){ log('Ataque cancelado'); state.selected=null; return; }
+  const aRoll = rollDice(attDice); const dRoll = rollDice(defDice);
+  log(`${COLORS[state.currentPlayer]} ataca ${toMeta.name} de ${fromMeta.name} — At:${aRoll.join(',')} Def:${dRoll.join(',')}`);
+  // compare
+  const pairs = Math.min(aRoll.length,dRoll.length);
+  for(let i=0;i<pairs;i++){
+    if(aRoll[i] > dRoll[i]){ defender.armies--; log(`Defensor perde 1 em ${toMeta.name}`); }
+    else { attacker.armies--; log(`Atacante perde 1 em ${fromMeta.name}`); }
+  }
+  // check if defender died
+  if(defender.armies <= 0){
+    // attacker conquers; must move at least attDice armies (or choose) — simplified: move attDice
+    const move = Math.max(1, Math.min(attacker.armies-1, attDice));
+    defender.owner = state.currentPlayer; defender.armies = move; attacker.armies -= move;
+    log(`${COLORS[state.currentPlayer]} conquistou ${toMeta.name} e moveu ${move} exércitos`);
+  }
+  state.selected = null;
+  renderOwners();
+}
+
+function endPhase(){
+  if(state.phase === 'reinforce'){
+    state.phase = 'attack';
+    log('Fase de ataque iniciada para '+COLORS[state.currentPlayer]);
+  } else if(state.phase === 'attack'){
+    state.phase = 'fortify';
+    log('Fase de fortificação iniciada');
+  } else if(state.phase === 'fortify'){
+    // next player's turn
+    state.currentPlayer = (state.currentPlayer + 1) % state.players;
+    state.phase = 'reinforce';
+    computeReinforcements();
+    log('Turno de '+COLORS[state.currentPlayer]);
+  }
+  renderOwners();
+}
+
+// UI bindings
+document.getElementById('startBtn').addEventListener('click', startGame);
+document.getElementById('endPhase').addEventListener('click', endPhase);
+
+// initial render
+initTerritories(); renderMap(); updateLog();
+
+</script>
+</body>
+</html>
